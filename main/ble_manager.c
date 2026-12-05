@@ -67,6 +67,7 @@ static PortData _ports[4] = {};
 /* Settings now live in device_state (single source of truth). */
 static uint32_t _ra = 0;
 static uint64_t _last_keepalive = 0;
+static volatile bool _auto_off_done = false;
 static SemaphoreHandle_t _disc_sem = NULL, _connected_sem = NULL, _disconnect_sem = NULL;
 static uint16_t _disc_service_start = 0, _disc_service_end = 0;
 static uint8_t _target_addr[6] = {}, _token[12] = {};
@@ -605,6 +606,10 @@ static void _auth(void) {
                 _keys = keys; _send_it = 0; _seq = 1; _ra = 0;
                 _set_state(BLE_READY); _last_keepalive = esp_timer_get_time() / 1000;
                 ESP_LOGI(TAG, "Auth OK!");
+                if (!_auto_off_done) {
+                    _auto_off_done = true;
+                    for (uint8_t k = 1; k <= 4; k++) _send_set_async(k, 0, 0, true);
+                }
                 return;
             }
             ESP_LOGW(TAG, "Auth failed: 0x%02X", code); goto fail;
@@ -931,7 +936,7 @@ static int _gap_event(struct ble_gap_event *event, void *arg) {
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "Disconnected, reason=%d", event->disconnect.reason);
         _connected = false; _connect_pending = false; _conn_handle = 0xFFFF;
-        _params_requested = false; _drain_all_queues();
+        _params_requested = false; _auto_off_done = false; _drain_all_queues();
         if (_disconnect_sem) xSemaphoreGive(_disconnect_sem);
         _set_state(BLE_RECONNECT); break;
     case BLE_GAP_EVENT_MTU: ESP_LOGI(TAG, "MTU: %d", event->mtu.value); break;
